@@ -1873,6 +1873,242 @@ TOOLS=TOOLS.concat([
      }}
 ].map(dbTool));
 
+/* ---------- AUDIO TOOLS (category + 4 tools, added 2026-11-23) ---------- */
+CATS.push({id:'audio',name:'Audio Tools',icon:'music',desc:'Cut, convert and join audio files privately in your browser.'});
+
+var AU={
+  LAME:'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js',
+  RATES:[8000,11025,12000,16000,22050,24000,32000,44100,48000],
+  ctx:function(){
+    if(!AU._c){var C=W.AudioContext||W.webkitAudioContext;if(!C)throw new Error('This browser cannot edit audio. Please use Chrome, Edge, Firefox or Safari.');AU._c=new C()}
+    return AU._c},
+  decode:function(file){
+    return file.arrayBuffer().then(function(ab){return new Promise(function(res,rej){
+      var fail=function(){rej(new Error('Could not read audio from "'+file.name+'". Try an MP3, WAV, M4A, OGG or MP4 file.'))};
+      try{var p=AU.ctx().decodeAudioData(ab,res,fail);if(p&&p.then)p.then(res,fail)}catch(e){fail()}
+    })})},
+  time:function(s){s=Math.max(0,s||0);var m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(1)},
+  base:function(f){return (f&&f.name||'audio').replace(/\.[^.]+$/,'')},
+  slice:function(buf,s,e){
+    var r=buf.sampleRate,a=Math.max(0,Math.floor(s*r)),b=Math.min(buf.length,Math.ceil(e*r)),n=Math.max(1,b-a);
+    var out=AU.ctx().createBuffer(buf.numberOfChannels,n,r);
+    for(var c=0;c<buf.numberOfChannels;c++)out.getChannelData(c).set(buf.getChannelData(c).subarray(a,a+n));
+    return out},
+  fade:function(buf,fi,fo){
+    var r=buf.sampleRate,n=buf.length,a=Math.min(n,Math.floor(fi*r)),z=Math.min(n,Math.floor(fo*r));
+    for(var c=0;c<buf.numberOfChannels;c++){var d=buf.getChannelData(c),i;
+      for(i=0;i<a;i++)d[i]*=i/a;
+      for(i=0;i<z;i++)d[n-1-i]*=i/z}
+    return buf},
+  render:function(buf,rate,ch){
+    rate=rate||buf.sampleRate;ch=ch||buf.numberOfChannels;
+    if(rate===buf.sampleRate&&ch===buf.numberOfChannels)return Promise.resolve(buf);
+    var O=W.OfflineAudioContext||W.webkitOfflineAudioContext;
+    var oc=new O(ch,Math.max(1,Math.ceil(buf.duration*rate)),rate),src=oc.createBufferSource();
+    src.buffer=buf;src.connect(oc.destination);src.start(0);
+    return new Promise(function(res,rej){oc.oncomplete=function(e){res(e.renderedBuffer)};var p=oc.startRendering();if(p&&p.then)p.then(res,rej)})},
+  join:function(list,gap){
+    var r=list[0].sampleRate,ch=list[0].numberOfChannels,g=Math.round((gap||0)*r),n=0,i;
+    for(i=0;i<list.length;i++)n+=list[i].length+(i?g:0);
+    var out=AU.ctx().createBuffer(ch,n,r),pos=0;
+    for(i=0;i<list.length;i++){if(i)pos+=g;for(var c=0;c<ch;c++)out.getChannelData(c).set(list[i].getChannelData(c),pos);pos+=list[i].length}
+    return out},
+  wav:function(buf){
+    var ch=buf.numberOfChannels,r=buf.sampleRate,n=buf.length,dv=new DataView(new ArrayBuffer(44+n*ch*2)),o=0;
+    function s(t){for(var i=0;i<t.length;i++)dv.setUint8(o++,t.charCodeAt(i))}
+    function u32(v){dv.setUint32(o,v,true);o+=4}function u16(v){dv.setUint16(o,v,true);o+=2}
+    s('RIFF');u32(36+n*ch*2);s('WAVE');s('fmt ');u32(16);u16(1);u16(ch);u32(r);u32(r*ch*2);u16(ch*2);u16(16);s('data');u32(n*ch*2);
+    var d=[];for(var c=0;c<ch;c++)d.push(buf.getChannelData(c));
+    for(var i=0;i<n;i++)for(c=0;c<ch;c++){var v=Math.max(-1,Math.min(1,d[c][i]));dv.setInt16(o,v<0?v*32768:v*32767,true);o+=2}
+    return new Blob([dv],{type:'audio/wav'})},
+  lame:function(){
+    if(W.lamejs)return Promise.resolve(W.lamejs);
+    if(!AU._lp)AU._lp=new Promise(function(res,rej){var sc=D.createElement('script');sc.src=AU.LAME;sc.async=true;
+      sc.onload=function(){W.lamejs?res(W.lamejs):rej(new Error('MP3 encoder failed to load.'))};
+      sc.onerror=function(){AU._lp=null;rej(new Error('Could not load the MP3 encoder. Check your connection, or choose WAV.'))};D.head.appendChild(sc)});
+    return AU._lp},
+  mp3:function(buf,kbps,onp){
+    var rate=AU.RATES.indexOf(buf.sampleRate)>-1?buf.sampleRate:44100,ch=Math.min(2,buf.numberOfChannels);
+    return Promise.all([AU.lame(),AU.render(buf,rate,ch)]).then(function(x){
+      var lame=x[0],b=x[1],enc=new lame.Mp3Encoder(ch,rate,kbps),n=b.length,parts=[],pos=0,STEP=1152*64;
+      var L=b.getChannelData(0),R=ch>1?b.getChannelData(1):null;
+      function i16(src,a,len){var o=new Int16Array(len);for(var i=0;i<len;i++){var v=src[a+i];v=v<-1?-1:v>1?1:v;o[i]=v<0?v*32768:v*32767}return o}
+      return new Promise(function(res){
+        (function tick(){var t0=Date.now();
+          while(pos<n&&Date.now()-t0<40){var len=Math.min(STEP,n-pos),m=R?enc.encodeBuffer(i16(L,pos,len),i16(R,pos,len)):enc.encodeBuffer(i16(L,pos,len));if(m.length)parts.push(new Int8Array(m));pos+=len}
+          if(onp)onp(pos/n);
+          if(pos<n)return setTimeout(tick,0);
+          var f=enc.flush();if(f.length)parts.push(new Int8Array(f));
+          res(new Blob(parts,{type:'audio/mpeg'}))})()})})},
+  encode:function(buf,fmt,onp){
+    if(fmt==='wav')return Promise.resolve({blob:AU.wav(buf),ext:'wav'});
+    return AU.mp3(buf,parseInt(fmt.split('-')[1],10)||192,onp).then(function(bl){return {blob:bl,ext:'mp3'}})},
+  fmtSel:function(id,def){
+    var o=[['mp3-128','MP3 · 128 kbps (small)'],['mp3-192','MP3 · 192 kbps (recommended)'],['mp3-320','MP3 · 320 kbps (best)'],['wav','WAV · lossless']];
+    return '<select class="inp" id="'+id+'">'+o.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===(def||'mp3-192')?' selected':'')+'>'+x[1]+'</option>'}).join('')+'</select>'},
+  sel:function(id,opts){return '<select class="inp" id="'+id+'">'+opts.map(function(x){return '<option value="'+x[0]+'">'+x[1]+'</option>'}).join('')+'</select>'},
+  btn:function(id,txt,ghost){return '<button type="button" class="btn '+(ghost?'btn-ghost':'btn-primary')+'" id="'+id+'">'+txt+'</button>'},
+  esc:function(t){return String(t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})},
+  player:function(boxId,blob){var b=byId(boxId);if(!b)return;if(b._u)URL.revokeObjectURL(b._u);b._u=URL.createObjectURL(blob);
+    b.innerHTML='<div class="au-res"><audio controls preload="metadata" src="'+b._u+'"></audio><small>Listen to the result, then press Download.</small></div>'},
+  progress:function(label){return function(p){setOut(label+' '+Math.round(p*100)+'%<div class="au-prog"><i style="width:'+Math.round(p*100)+'%"></i></div>')}},
+  fail:function(e){setOut((e&&e.message)||'Something went wrong while processing the audio.',true)},
+  wave:function(cv,buf,s,e){
+    var dpr=W.devicePixelRatio||1,w=cv.clientWidth||600,h=cv.clientHeight||120;cv.width=w*dpr;cv.height=h*dpr;
+    var g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+    var d0=buf.getChannelData(0),d1=buf.numberOfChannels>1?buf.getChannelData(1):d0,step=Math.max(1,Math.floor(buf.length/w)),dur=buf.duration;
+    var xs=s/dur*w,xe=e/dur*w;
+    g.fillStyle='rgba(37,99,235,.10)';g.fillRect(xs,0,xe-xs,h);
+    for(var x=0;x<w;x++){var mx=0,a=x*step;for(var i=0;i<step;i+=4){var v=Math.abs(d0[a+i]||0)+Math.abs(d1[a+i]||0);if(v>mx)mx=v}
+      var bh=Math.max(1,mx/2*h*.92);g.fillStyle=(x>=xs&&x<=xe)?'#2563eb':'#cbd5e1';g.fillRect(x,(h-bh)/2,1,bh)}
+    g.fillStyle='#1e40af';g.fillRect(xs-1,0,2,h);g.fillRect(xe-1,0,2,h)},
+  css:function(){if(byId('au-css'))return;var st=D.createElement('style');st.id='au-css';
+    st.textContent='.au-wave{position:relative;margin:14px 0;border-radius:14px;background:rgba(148,163,184,.12);padding:8px;touch-action:none}.au-wave canvas{display:block;width:100%;height:120px;cursor:ew-resize}.au-times{display:flex;justify-content:space-between;font-size:13px;opacity:.75;margin-top:4px}.au-btns{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}.au-res{margin-top:14px;padding:14px;border-radius:14px;background:rgba(37,99,235,.06)}.au-res audio{width:100%}.au-res small{display:block;margin-top:6px;opacity:.75}.au-prog{height:8px;border-radius:8px;background:rgba(148,163,184,.3);margin-top:8px;overflow:hidden}.au-prog i{display:block;height:100%;background:linear-gradient(90deg,#2563eb,#06b6d4);transition:width .2s}.au-list{list-style:none;margin:14px 0;padding:0;display:grid;gap:8px}.au-list li{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid rgba(148,163,184,.35)}.au-list b{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.au-list span{font-size:13px;opacity:.7;white-space:nowrap}.au-list button{min-width:36px;min-height:36px;border-radius:10px;border:1px solid rgba(148,163,184,.4);background:transparent;color:inherit;cursor:pointer}';
+    D.head.appendChild(st)},
+  icon:function(){
+    if(byId('i-music'))return;var sym=$('symbol[id^="i-"]');if(!sym||!sym.parentNode)return;
+    var NS='http://www.w3.org/2000/svg',s=D.createElementNS(NS,'symbol');s.setAttribute('id','i-music');s.setAttribute('viewBox','0 0 24 24');
+    s.innerHTML='<path d="M9 18V5l12-2v13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="18" r="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="16" r="3" fill="none" stroke="currentColor" stroke-width="2"/>';
+    sym.parentNode.appendChild(s)}
+};
+try{AU.icon()}catch(e){}
+
+var AUDIO_TOOLS=[
+/* 1 — MP3 CUTTER */
+{slug:'mp3-cutter',name:'MP3 Cutter & Audio Trimmer',icon:'music',cats:['audio'],added:'2026-11-23',
+desc:'Cut MP3, WAV and M4A files online. Trim a song, add fade in and fade out, and save as MP3 or WAV.',
+about:'Trim any song or recording to the exact part you need. Drag across the waveform or type start and end times, preview the selection, add smooth fades and save it as an MP3 or WAV file. Everything runs in your browser, so your audio is never uploaded.',
+features:['Visual waveform with drag-to-select','Exact start and end times','Fade in and fade out','Save as MP3 (128–320 kbps) or WAV','No upload – works offline after loading'],
+faq:[['Which formats can I cut?','MP3, WAV, M4A/AAC, OGG and FLAC work in most browsers. You can also open an MP4 video and keep only its audio.'],['Will cutting reduce quality?','WAV output is lossless. MP3 is re-encoded; choose 192 or 320 kbps to keep the quality close to the original.'],['Can I make a ringtone?','Yes. Select about 30 seconds, add a 1–2 second fade in and fade out, and save as MP3.']],
+render:function(b){
+  AU.css();
+  b.innerHTML=dropZone('mc-file','audio/*,video/*','Choose an audio file (MP3, WAV, M4A, OGG)')+
+  '<div id="mc-ed" hidden><div class="au-wave"><canvas id="mc-cv" aria-label="Waveform. Drag to select the part to keep."></canvas><div class="au-times"><span>0:00.0</span><span id="mc-sl">Selected: 0:00.0</span><span id="mc-du">0:00.0</span></div></div>'+
+  ROW(F('Start (seconds)','mc-s',I('mc-s','number','min="0" step="0.1" value="0"')),F('End (seconds)','mc-e',I('mc-e','number','min="0" step="0.1" value="0"')))+
+  ROW(F('Fade in (seconds)','mc-fi',I('mc-fi','number','min="0" max="10" step="0.5" value="0"')),F('Fade out (seconds)','mc-fo',I('mc-fo','number','min="0" max="10" step="0.5" value="0"')),F('Save as','mc-fmt',AU.fmtSel('mc-fmt')))+
+  '<div class="au-btns">'+AU.btn('mc-play','▶ Play selection',true)+AU.btn('mc-go','Cut audio')+'</div></div>'+
+  OUT('Choose an audio file to start trimming.')+'<div id="mc-res"></div>';
+  var file=null,buf=null,out=null,src=null,cv=byId('mc-cv');
+  function se(){var d=buf?buf.duration:0,s=Math.min(Math.max(0,num('mc-s')||0),d),e=Math.min(Math.max(0,num('mc-e')||0),d);if(e<=s)e=Math.min(d,s+0.1);return [s,e]}
+  function draw(){if(!buf)return;var x=se();AU.wave(cv,buf,x[0],x[1]);byId('mc-sl').textContent='Selected: '+AU.time(x[1]-x[0])}
+  function stop(){if(src){try{src.stop()}catch(e){}src=null;byId('mc-play').textContent='▶ Play selection'}}
+  ['mc-s','mc-e','mc-fi','mc-fo','mc-fmt'].forEach(function(id){byId(id).addEventListener('input',function(){out=null;draw()});byId(id).addEventListener('change',function(){out=null;draw()})});
+  wireDrop('mc-file',function(f){stop();file=f;out=null;byId('mc-res').innerHTML='';setOut('Reading '+AU.esc(f.name)+'…');
+    AU.decode(f).then(function(bf){buf=bf;byId('mc-ed').hidden=false;byId('mc-e').value=bf.duration.toFixed(1);byId('mc-s').max=byId('mc-e').max=bf.duration.toFixed(1);byId('mc-du').textContent=AU.time(bf.duration);
+      setOut(big(AU.esc(f.name))+kv([['Length',AU.time(bf.duration)],['Channels',bf.numberOfChannels===1?'Mono':'Stereo'],['Sample rate',bf.sampleRate+' Hz'],['Size',bytes(f.size)]]));requestAnimationFrame(draw)}).catch(AU.fail)});
+  var drag=null;
+  function tAt(ev){var r=cv.getBoundingClientRect();return Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*buf.duration}
+  cv.addEventListener('pointerdown',function(ev){if(!buf)return;var t=tAt(ev),x=se();drag=Math.abs(t-x[0])<Math.abs(t-x[1])?'mc-s':'mc-e';if(cv.setPointerCapture)cv.setPointerCapture(ev.pointerId);byId(drag).value=t.toFixed(1);out=null;draw()});
+  cv.addEventListener('pointermove',function(ev){if(!drag)return;byId(drag).value=tAt(ev).toFixed(1);draw()});
+  cv.addEventListener('pointerup',function(){drag=null});
+  W.addEventListener('resize',debounce(draw,150));
+  byId('mc-play').addEventListener('click',function(){if(!buf)return;if(src)return stop();var x=se(),c=AU.ctx();if(c.resume)c.resume();
+    src=c.createBufferSource();src.buffer=buf;src.connect(c.destination);src.onended=stop;src.start(0,x[0],x[1]-x[0]);this.textContent='■ Stop'});
+  function go(){if(!buf){setOut('Choose an audio file first.',true);return Promise.reject()}
+    stop();var x=se(),piece=AU.fade(AU.slice(buf,x[0],x[1]),Math.max(0,num('mc-fi')||0),Math.max(0,num('mc-fo')||0));
+    return AU.encode(piece,val('mc-fmt'),AU.progress('Encoding…')).then(function(r){out=r;
+      setOut(big('Audio cut ✓')+kv([['Kept',AU.time(x[0])+' → '+AU.time(x[1])],['Length',AU.time(x[1]-x[0])],['Format',r.ext.toUpperCase()],['File size',bytes(r.blob.size)]]));AU.player('mc-res',r.blob);return r})}
+  byId('mc-go').addEventListener('click',function(){go().catch(function(e){if(e)AU.fail(e)})});
+  return {download:function(){if(!buf){setOut('Choose an audio file first.',true);return false}
+    (out?Promise.resolve(out):go()).then(function(r){downloadBlob(r.blob,AU.base(file)+'-cut.'+r.ext)}).catch(function(e){if(e)AU.fail(e)})}};
+}},
+
+/* 2 — VIDEO TO MP3 */
+{slug:'video-to-mp3',name:'Video to MP3 Converter',icon:'music',cats:['audio','converters'],added:'2026-11-23',
+desc:'Extract the audio from MP4, MOV and WebM videos and save it as MP3 or WAV, right in your browser.',
+about:'Pull the soundtrack, song or speech out of any video on your device. Choose a video, pick the MP3 quality and download the audio file. The video is processed on your own device and never uploaded.',
+features:['Works with MP4, MOV, WebM and most phone videos','MP3 at 128, 192 or 320 kbps, or WAV','Preview the audio before downloading','Private: nothing is uploaded'],
+faq:[['Which videos are supported?','MP4 (H.264/AAC), MOV from iPhone, and WebM work in all modern browsers. Some MKV or AVI files may need converting to MP4 first.'],['Is there a size limit?','There is no fixed limit, but very large videos (over about 1 GB) can run out of memory on phones. Trim long videos first if needed.'],['Can I download audio from YouTube?','No. This tool only converts video files that are already on your device.']],
+render:function(b){
+  AU.css();
+  b.innerHTML=dropZone('vm-file','video/*,audio/*,.mp4,.mov,.webm,.m4v,.mkv','Choose a video file (MP4, MOV, WebM)')+
+  ROW(F('Audio format','vm-fmt',AU.fmtSel('vm-fmt')))+
+  '<div class="au-btns">'+AU.btn('vm-go','Extract audio')+'</div>'+
+  OUT('Choose a video to extract its audio.')+'<div id="vm-res"></div>';
+  var file=null,buf=null,out=null;
+  byId('vm-fmt').addEventListener('change',function(){out=null});
+  wireDrop('vm-file',function(f){file=f;buf=null;out=null;byId('vm-res').innerHTML='';
+    if(f.size>1.2e9)setOut('This video is very large ('+bytes(f.size)+'). It may fail on phones – a computer works best.',true);
+    else setOut('Reading audio from '+AU.esc(f.name)+'…');
+    AU.decode(f).then(function(bf){buf=bf;setOut(big('Audio found ✓')+kv([['Video',AU.esc(f.name)],['Audio length',AU.time(bf.duration)],['Channels',bf.numberOfChannels===1?'Mono':'Stereo'],['Video size',bytes(f.size)]])+'<p>Press <b>Extract audio</b> to create the file.</p>')})
+    .catch(function(){setOut('No readable audio track was found in this video. It may be silent or use an unsupported codec – try an MP4 file.',true)})});
+  function go(){if(!buf){setOut(file?'Still reading the video – please wait a moment.':'Choose a video file first.',true);return Promise.reject()}
+    return AU.encode(buf,val('vm-fmt'),AU.progress('Converting to audio…')).then(function(r){out=r;
+      setOut(big('Audio extracted ✓')+kv([['Length',AU.time(buf.duration)],['Format',r.ext.toUpperCase()],['Audio size',bytes(r.blob.size)],['Video size',bytes(file.size)]]));AU.player('vm-res',r.blob);return r})}
+  byId('vm-go').addEventListener('click',function(){go().catch(function(e){if(e)AU.fail(e)})});
+  return {download:function(){if(!buf){setOut('Choose a video file first.',true);return false}
+    (out?Promise.resolve(out):go()).then(function(r){downloadBlob(r.blob,AU.base(file)+'.'+r.ext)}).catch(function(e){if(e)AU.fail(e)})}};
+}},
+
+/* 3 — AUDIO CONVERTER */
+{slug:'audio-converter',name:'Audio Converter',icon:'music',cats:['audio','converters'],added:'2026-11-23',
+desc:'Convert audio between MP3 and WAV from M4A, OGG, FLAC, AAC and more. Change bitrate, sample rate and channels.',
+about:'Convert voice notes, songs and recordings into the format you need. Open almost any audio file and save it as MP3 or WAV, with control over bitrate, sample rate and stereo or mono. Conversion happens on your device, so files stay private.',
+features:['Input: MP3, WAV, M4A, AAC, OGG, FLAC, OPUS and more','Output: MP3 (128–320 kbps) or lossless WAV','Change sample rate and stereo/mono','Shows before and after file size'],
+faq:[['How do I convert M4A to MP3?','Choose the M4A file, keep the format on MP3 · 192 kbps and press Convert. Then download the MP3.'],['Can I convert WhatsApp voice notes?','Yes. WhatsApp voice notes are OPUS/OGG files, which Chrome, Edge and Firefox can open and convert to MP3.'],['Why is my WAV file so large?','WAV is uncompressed. Choose MP3 for a file that is roughly ten times smaller.']],
+render:function(b){
+  AU.css();
+  b.innerHTML=dropZone('ac-file','audio/*,.m4a,.aac,.ogg,.opus,.flac,.wav,.mp3,.wma,.amr','Choose an audio file')+
+  ROW(F('Convert to','ac-fmt',AU.fmtSel('ac-fmt')),F('Sample rate','ac-rate',AU.sel('ac-rate',[['0','Keep original'],['48000','48,000 Hz'],['44100','44,100 Hz (CD)'],['22050','22,050 Hz (voice)']])),F('Channels','ac-ch',AU.sel('ac-ch',[['0','Keep original'],['2','Stereo'],['1','Mono (smaller)']])))+
+  '<div class="au-btns">'+AU.btn('ac-go','Convert')+'</div>'+
+  OUT('Choose an audio file to convert.')+'<div id="ac-res"></div>';
+  var file=null,buf=null,out=null;
+  ['ac-fmt','ac-rate','ac-ch'].forEach(function(id){byId(id).addEventListener('change',function(){out=null})});
+  wireDrop('ac-file',function(f){file=f;buf=null;out=null;byId('ac-res').innerHTML='';setOut('Reading '+AU.esc(f.name)+'…');
+    AU.decode(f).then(function(bf){buf=bf;setOut(big(AU.esc(f.name))+kv([['Length',AU.time(bf.duration)],['Channels',bf.numberOfChannels===1?'Mono':'Stereo'],['Sample rate',bf.sampleRate+' Hz'],['Size',bytes(f.size)]]))}).catch(AU.fail)});
+  function go(){if(!buf){setOut('Choose an audio file first.',true);return Promise.reject()}
+    var rate=parseInt(val('ac-rate'),10)||buf.sampleRate,ch=parseInt(val('ac-ch'),10)||Math.min(2,buf.numberOfChannels);
+    setOut('Preparing audio…');
+    return AU.render(buf,rate,ch).then(function(bf){return AU.encode(bf,val('ac-fmt'),AU.progress('Converting…')).then(function(r){out=r;
+      setOut(big('Converted ✓')+kv([['Original',bytes(file.size)],['New file',bytes(r.blob.size)+' · '+r.ext.toUpperCase()],['Sample rate',bf.sampleRate+' Hz'],['Channels',bf.numberOfChannels===1?'Mono':'Stereo']]));AU.player('ac-res',r.blob);return r})})}
+  byId('ac-go').addEventListener('click',function(){go().catch(function(e){if(e)AU.fail(e)})});
+  return {download:function(){if(!buf){setOut('Choose an audio file first.',true);return false}
+    (out?Promise.resolve(out):go()).then(function(r){downloadBlob(r.blob,AU.base(file)+'-converted.'+r.ext)}).catch(function(e){if(e)AU.fail(e)})}};
+}},
+
+/* 4 — MERGE MP3 / AUDIO JOINER */
+{slug:'merge-mp3',name:'Merge MP3 – Audio Joiner',icon:'music',cats:['audio'],added:'2026-11-23',
+desc:'Join several MP3, WAV or M4A files into one audio file. Reorder clips, add a gap and save as MP3 or WAV.',
+about:'Combine songs, voice recordings or podcast parts into a single file. Add your clips, put them in order, choose an optional pause between them and save the result as MP3 or WAV. All joining happens in your browser.',
+features:['Join 2 to 20 audio files','Reorder or remove clips','Optional silence between clips','Mixes formats: MP3, WAV, M4A, OGG','Save as MP3 or WAV'],
+faq:[['Can I join files with different formats?','Yes. Each clip is decoded first, so you can mix MP3, WAV, M4A and OGG in one file.'],['How do I change the order?','Use the up and down arrows next to each clip. The clips are joined from top to bottom.'],['Is there a limit on length?','You can join up to 20 clips. Very long results (over about an hour) may be slow on phones.']],
+render:function(b){
+  AU.css();
+  b.innerHTML=dropZone('mj-file','audio/*,video/*','Choose 2 or more audio files')+
+  '<ol class="au-list" id="mj-list"></ol>'+
+  ROW(F('Silence between clips (seconds)','mj-gap',I('mj-gap','number','min="0" max="10" step="0.5" value="0"')),F('Save as','mj-fmt',AU.fmtSel('mj-fmt')))+
+  '<div class="au-btns">'+AU.btn('mj-go','Merge audio')+'</div>'+
+  OUT('Add two or more audio files to join them.')+'<div id="mj-res"></div>';
+  var clips=[],out=null,busy=0,inp=byId('mj-file');inp.multiple=true;
+  function list(){byId('mj-list').innerHTML=clips.map(function(c,i){return '<li><b title="'+AU.esc(c.f.name)+'">'+(i+1)+'. '+AU.esc(c.f.name)+'</b><span>'+(c.b?AU.time(c.b.duration):'reading…')+'</span>'+
+    '<button type="button" data-a="up" data-i="'+i+'" aria-label="Move up">↑</button><button type="button" data-a="dn" data-i="'+i+'" aria-label="Move down">↓</button><button type="button" data-a="rm" data-i="'+i+'" aria-label="Remove">✕</button></li>'}).join('');
+    var tot=clips.reduce(function(s,c){return s+(c.b?c.b.duration:0)},0);
+    if(!busy)setOut(clips.length?big(clips.length+' clip'+(clips.length>1?'s':''))+kv([['Total length',AU.time(tot+Math.max(0,clips.length-1)*(num('mj-gap')||0))]])+(clips.length<2?'<p>Add at least one more file.</p>':''):'Add two or more audio files to join them.')}
+  function add(files){[].slice.call(files||[]).forEach(function(f){if(clips.length>=20)return;var c={f:f,b:null};clips.push(c);busy++;
+    AU.decode(f).then(function(bf){c.b=bf}).catch(function(){clips.splice(clips.indexOf(c),1);setOut('Skipped "'+AU.esc(f.name)+'" – it could not be read as audio.',true)}).then(function(){busy--;out=null;list()})});out=null;list()}
+  inp.addEventListener('change',function(){add(inp.files);inp.value=''});
+  var zone=inp.closest('label')||inp.parentNode;
+  zone.addEventListener('dragover',function(e){e.preventDefault()});
+  zone.addEventListener('drop',function(e){e.preventDefault();e.stopPropagation();add(e.dataTransfer&&e.dataTransfer.files)},true);
+  byId('mj-list').addEventListener('click',function(e){var t=e.target.closest('button');if(!t)return;var i=+t.dataset.i,a=t.dataset.a;
+    if(a==='rm')clips.splice(i,1);else{var j=a==='up'?i-1:i+1;if(j<0||j>=clips.length)return;var x=clips[i];clips[i]=clips[j];clips[j]=x}out=null;list()});
+  byId('mj-gap').addEventListener('input',function(){out=null;list()});byId('mj-fmt').addEventListener('change',function(){out=null});
+  function go(){var ok=clips.filter(function(c){return c.b});
+    if(busy){setOut('Still reading files – please wait a moment.',true);return Promise.reject()}
+    if(ok.length<2){setOut('Add at least two audio files to merge.',true);return Promise.reject()}
+    var rate=Math.max.apply(null,ok.map(function(c){return c.b.sampleRate})),ch=Math.min(2,Math.max.apply(null,ok.map(function(c){return c.b.numberOfChannels})));
+    setOut('Matching clips…');
+    return Promise.all(ok.map(function(c){return AU.render(c.b,rate,ch)})).then(function(bs){var j=AU.join(bs,Math.max(0,num('mj-gap')||0));
+      return AU.encode(j,val('mj-fmt'),AU.progress('Encoding…')).then(function(r){out=r;
+        setOut(big('Merged ✓')+kv([['Clips',ok.length],['Length',AU.time(j.duration)],['Format',r.ext.toUpperCase()],['File size',bytes(r.blob.size)]]));AU.player('mj-res',r.blob);return r})})}
+  byId('mj-go').addEventListener('click',function(){go().catch(function(e){if(e)AU.fail(e)})});
+  return {download:function(){if(clips.length<2){setOut('Add at least two audio files to merge.',true);return false}
+    (out?Promise.resolve(out):go()).then(function(r){downloadBlob(r.blob,'merged-audio.'+r.ext)}).catch(function(e){if(e)AU.fail(e)})}};
+}}
+];
+TOOLS=TOOLS.concat(AUDIO_TOOLS);
+/* ---------- /AUDIO TOOLS ---------- */
+
 function toolBySlug(s){for(var i=0;i<TOOLS.length;i++)if(TOOLS[i].slug===s)return TOOLS[i];return null}
 function toolIcon(t){return (S.toolIcons&&S.toolIcons[t.slug])||t.icon}
 function toolsIn(cat){return TOOLS.filter(function(t){return t.cats.indexOf(cat)>-1})}
