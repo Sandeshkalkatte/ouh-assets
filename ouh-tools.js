@@ -1292,14 +1292,17 @@ TOOLS=TOOLS.concat([
        const canvas=el.querySelector('#cropCanvas'), ctx=canvas.getContext('2d');
        let img=null, scale=1, sel=null, dragging=false, start=null;
        function draw(){
+         canvas.style.touchAction='none'; // finger drags select instead of scrolling once an image is loaded
          ctx.clearRect(0,0,canvas.width,canvas.height);
          ctx.drawImage(img,0,0,canvas.width,canvas.height);
          if(sel){ ctx.strokeStyle='#E8622C'; ctx.lineWidth=2; ctx.strokeRect(sel.x,sel.y,sel.w,sel.h); ctx.fillStyle='rgba(232,98,44,0.15)'; ctx.fillRect(sel.x,sel.y,sel.w,sel.h); }
        }
        function pos(e){ const r=canvas.getBoundingClientRect(); return {x:(e.clientX-r.left)*(canvas.width/r.width), y:(e.clientY-r.top)*(canvas.height/r.height)}; }
-       canvas.addEventListener('mousedown', e=>{ if(!img) return; dragging=true; start=pos(e); sel={x:start.x,y:start.y,w:0,h:0}; });
-       canvas.addEventListener('mousemove', e=>{ if(!dragging) return; const p=pos(e); sel={x:Math.min(start.x,p.x),y:Math.min(start.y,p.y),w:Math.abs(p.x-start.x),h:Math.abs(p.y-start.y)}; draw(); });
-       window.addEventListener('mouseup', ()=>{ dragging=false; });
+       // pointer events: works with mouse, finger and stylus
+       canvas.addEventListener('pointerdown', e=>{ if(!img) return; e.preventDefault(); dragging=true; start=pos(e); sel={x:start.x,y:start.y,w:0,h:0}; if(canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId); });
+       canvas.addEventListener('pointermove', e=>{ if(!dragging) return; e.preventDefault(); const p=pos(e); sel={x:Math.min(start.x,p.x),y:Math.min(start.y,p.y),w:Math.abs(p.x-start.x),h:Math.abs(p.y-start.y)}; draw(); });
+       const stopDrag=()=>{ dragging=false; };
+       canvas.addEventListener('pointerup', stopDrag); canvas.addEventListener('pointercancel', stopDrag); window.addEventListener('mouseup', stopDrag);
        el.querySelector('#cropFile').addEventListener('change', e=>{
          const f=e.target.files[0]; if(!f) return;
          const reader=new FileReader();
