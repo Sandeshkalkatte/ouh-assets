@@ -2112,6 +2112,216 @@ render:function(b){
 TOOLS=TOOLS.concat(AUDIO_TOOLS);
 /* ---------- /AUDIO TOOLS ---------- */
 
+/* ---------- ELECTRONICS TOOLS (component value calculators, added 2026-12-12) ---------- */
+CATS.push({id:'electronics',name:'Electronics Calculators',icon:'cpu',desc:'Find electronic component values fast: resistor color codes and more, decoded in your browser.'});
+
+var EL = {
+  icon:function(){
+    var sym=$('symbol[id^="i-"]');if(!sym||!sym.parentNode)return;
+    var NS='http://www.w3.org/2000/svg',defs={
+      'cpu':'<rect x="5" y="5" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="9" y="9" width="6" height="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+      'resistor':'<path d="M1 12h4l2-5 3 10 3-10 3 10 2-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+    };
+    Object.keys(defs).forEach(function(k){if(byId('i-'+k))return;var s=D.createElementNS(NS,'symbol');s.setAttribute('id','i-'+k);s.setAttribute('viewBox','0 0 24 24');s.innerHTML=defs[k];sym.parentNode.appendChild(s)});
+  },
+  /* IEC 60062 resistor colour code. d = digit, m = multiplier exponent, t = tolerance %, tc = temp. coefficient ppm/K */
+  COLORS:[
+    {k:'black', n:'Black', hex:'#1a1a1a',d:0,m:0, tc:250},
+    {k:'brown', n:'Brown', hex:'#7b3f12',d:1,m:1, t:1,   tc:100},
+    {k:'red',   n:'Red',   hex:'#d81e1e',d:2,m:2, t:2,   tc:50},
+    {k:'orange',n:'Orange',hex:'#f07c12',d:3,m:3, t:0.05,tc:15},
+    {k:'yellow',n:'Yellow',hex:'#f5d000',d:4,m:4, t:0.02,tc:25},
+    {k:'green', n:'Green', hex:'#1f9d3a',d:5,m:5, t:0.5, tc:20},
+    {k:'blue',  n:'Blue',  hex:'#1f5fd1',d:6,m:6, t:0.25,tc:10},
+    {k:'violet',n:'Violet',hex:'#8a3fc7',d:7,m:7, t:0.1, tc:5},
+    {k:'grey',  n:'Grey',  hex:'#8c8c8c',d:8,m:8, t:0.01,tc:1},
+    {k:'white', n:'White', hex:'#f4f4f4',d:9,m:9},
+    {k:'gold',  n:'Gold',  hex:'#c9a227',m:-1,t:5},
+    {k:'silver',n:'Silver',hex:'#b8bec4',m:-2,t:10},
+    {k:'none',  n:'None',  hex:'',t:20}
+  ],
+  c:function(k){for(var i=0;i<EL.COLORS.length;i++)if(EL.COLORS[i].k===k)return EL.COLORS[i];return null},
+  list:function(prop){return EL.COLORS.filter(function(c){return c[prop]!==undefined})},
+  /* band roles for each band count */
+  ROLES:{3:['d','d','m'],4:['d','d','m','t'],5:['d','d','d','m','t'],6:['d','d','d','m','t','tc']},
+  ROLE_NAME:{d:'Digit',m:'Multiplier',t:'Tolerance',tc:'Temp. coefficient'},
+  DEF:{3:['yellow','violet','red'],4:['yellow','violet','red','gold'],5:['yellow','violet','black','brown','brown'],6:['yellow','violet','black','brown','brown','brown']},
+  ohm:function(v){
+    if(!isFinite(v))return '—';
+    var a=Math.abs(v),u=[[1e9,'GΩ'],[1e6,'MΩ'],[1e3,'kΩ'],[1,'Ω']];
+    for(var i=0;i<u.length;i++)if(a>=u[i][0])return EL.trim(v/u[i][0])+' '+u[i][1];
+    return EL.trim(v)+' Ω';
+  },
+  trim:function(x){return String(parseFloat(x.toPrecision(6)))},
+  pct:function(t){return '±'+String(t)+'%'},
+  /* decode a list of colour keys for n bands -> result object */
+  decode:function(n,keys){
+    var roles=EL.ROLES[n],digits='',exp=0,tol=20,tc=null;
+    for(var i=0;i<roles.length;i++){var c=EL.c(keys[i]);
+      if(roles[i]==='d')digits+=c.d;
+      else if(roles[i]==='m')exp=c.m;
+      else if(roles[i]==='t')tol=c.t;
+      else if(roles[i]==='tc')tc=c.tc;}
+    var r=parseInt(digits,10)*Math.pow(10,exp);
+    r=parseFloat(r.toPrecision(12));
+    return {r:r,tol:tol,tc:tc,min:r*(1-tol/100),max:r*(1+tol/100)};
+  },
+  /* encode a resistance into colour keys for n bands; tol/tc keys are passed through */
+  encode:function(n,R,tolKey,tcKey){
+    var sig=n>=5?3:2,res={keys:[],exact:true,value:R};
+    if(!(R>0))return null;
+    var e=Math.floor(Math.log10(R)+1e-9)-(sig-1),dg=Math.round(R/Math.pow(10,e));
+    if(dg>=Math.pow(10,sig)){dg=Math.round(dg/10);e++}
+    if(e<-2){e=-2;dg=Math.round(R*100)}
+    if(e>9||dg<1)return null;
+    var actual=parseFloat((dg*Math.pow(10,e)).toPrecision(12));
+    res.exact=Math.abs(actual-R)/R<1e-9;res.value=actual;
+    var s=String(dg);while(s.length<sig)s='0'+s;
+    for(var i=0;i<sig;i++)res.keys.push(EL.COLORS[+s[i]].k);
+    res.keys.push(e===-1?'gold':e===-2?'silver':EL.COLORS[e].k);
+    if(n>=4)res.keys.push(tolKey||(n===4?'gold':'brown'));
+    if(n===6)res.keys.push(tcKey||'brown');
+    return res;
+  },
+  /* E-series check */
+  E:{
+    E12:[10,12,15,18,22,27,33,39,47,56,68,82],
+    E24:[10,11,12,13,15,16,18,20,22,24,27,30,33,36,39,43,47,51,56,62,68,75,82,91],
+    E96:[100,102,105,107,110,113,115,118,121,124,127,130,133,137,140,143,147,150,154,158,162,165,169,174,178,182,187,191,196,200,205,210,215,221,226,232,237,243,249,255,261,267,274,280,287,294,301,309,316,324,332,340,348,357,365,374,383,392,402,412,422,432,442,453,464,475,487,499,511,523,536,549,562,576,590,604,619,634,649,665,681,698,715,732,750,768,787,806,825,845,866,887,909,931,953,976]
+  },
+  series:function(R){
+    if(!(R>0))return '';
+    var out=[];['E12','E24','E96'].forEach(function(name){
+      var list=EL.E[name],base=name==='E96'?100:10,e=Math.floor(Math.log10(R)+1e-9),best=null,bd=Infinity;
+      [e-1,e,e+1].forEach(function(p){list.forEach(function(v){var x=parseFloat((v*Math.pow(10,p-(base===100?2:1))).toPrecision(12)),d=Math.abs(Math.log(x/R));if(d<bd){bd=d;best=x}})});
+      out.push({s:name,hit:bd<1e-9,near:best});
+    });
+    return out;
+  },
+  svg:function(n,keys){
+    var W=440,H=120,bx=90,bw=260,pos=[],i;
+    var roles=EL.ROLES[n],gapAfter=roles.length-(n>=4?(n===6?2:1):0);
+    var start=bx+34,step=n===3?36:n===4?34:28;
+    for(i=0;i<roles.length;i++){var x=start+i*step;if(i>=gapAfter)x+=step*0.9;if(n===6&&i===roles.length-1)x=start+(roles.length-2)*step+step*0.9+step;pos.push(x)}
+    var s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="max-width:520px;display:block;margin:0 auto" role="img" aria-label="Resistor colour bands preview">';
+    s+='<line x1="10" y1="60" x2="'+(W-10)+'" y2="60" stroke="#9aa3ad" stroke-width="6" stroke-linecap="round"/>';
+    s+='<path d="M'+bx+' 30 q0-14 18-14 h22 q10 0 16 8 h'+(bw-112)+' q6-8 16-8 h22 q18 0 18 14 v60 q0 14-18 14 h-22 q-10 0-16-8 h-'+(bw-112)+' q-6 8-16 8 h-22 q-18 0-18-14z" fill="#e8d3a9" stroke="#b89a66" stroke-width="2"/>';
+    for(i=0;i<roles.length;i++){var c=EL.c(keys[i]);if(!c||c.k==='none')continue;
+      var tall=(pos[i]<bx+56||pos[i]>bx+bw-56);
+      s+='<rect x="'+(pos[i]-7)+'" y="'+(tall?17:25)+'" width="14" height="'+(tall?86:70)+'" fill="'+c.hex+'" stroke="rgba(0,0,0,.25)" stroke-width="1" data-band="'+i+'"/>';}
+    s+='<rect x="'+(bx+6)+'" y="30" width="'+(bw-12)+'" height="10" rx="5" fill="#fff" opacity=".28"/></svg>';
+    return s;
+  }
+};
+try{EL.icon()}catch(e){}
+
+var ELECTRONICS_TOOLS=[
+/* 1 — RESISTOR COLOR CODE CALCULATOR */
+{slug:'resistor-color-code-calculator',name:'Resistor Color Code Calculator',icon:'resistor',cats:['electronics','calculators'],added:'2026-12-12',
+desc:'Find a resistor value from its color bands (3, 4, 5 or 6 band), or get the color code for any resistance, with tolerance and E-series check.',
+about:'Pick the colour of each band and see the resistance, tolerance range and temperature coefficient instantly, with a live picture of the resistor. Switch to "Value → colours" to find the bands for any resistance. Follows the IEC 60062 colour code.',
+features:['3, 4, 5 and 6 band resistors','Live resistor preview','Min and max value from tolerance','Value to colour code (reverse lookup)','E12, E24 and E96 standard value check','Works offline in your browser'],
+faq:[
+['How do I read a resistor color code?','Hold the resistor so the tolerance band (often gold or silver, and slightly apart from the others) is on the right. Read the digit bands from left to right, then multiply by the multiplier band. For example yellow, violet, red, gold = 47 × 100 = 4,700 Ω (4.7 kΩ) ±5%.'],
+['What is the difference between 4-band and 5-band resistors?','A 4-band resistor has two digit bands, a multiplier and a tolerance. A 5-band resistor has three digit bands, so it can show more precise values, and is usually a 1% or 2% precision resistor.'],
+['What does the 6th band mean?','On a 6-band resistor the last band is the temperature coefficient, in ppm/K. It tells you how much the resistance changes as the temperature changes. Brown is 100 ppm/K, red 50, yellow 25 and so on.'],
+['What do gold and silver mean on a resistor?','As a tolerance band, gold means ±5% and silver ±10%. As a multiplier band, gold means × 0.1 and silver × 0.01, which is used for resistors below 10 Ω.'],
+['What if there is no tolerance band?','A resistor with only three bands has no tolerance band, which means ±20%.'],
+['What is a 0 Ω resistor?','A resistor with a single black band is a zero-ohm link, used as a jumper wire on circuit boards.']],
+render:function(b){
+  var C=EL.COLORS,state={mode:'bands',n:4,keys:EL.DEF[4].slice()};
+  function optsFor(role){
+    var l=role==='d'?EL.list('d'):role==='m'?EL.list('m'):role==='t'?EL.list('t'):EL.list('tc');
+    return l.map(function(c){
+      var lab=c.n+' — '+(role==='d'?c.d:role==='m'?('× '+EL.ohm(Math.pow(10,c.m)).replace(' Ω','')):role==='t'?EL.pct(c.t):(c.tc+' ppm/K'));
+      return [c.k,lab]});
+  }
+  b.innerHTML=
+    SEG('rc-mode',[['bands','Colours → value'],['value','Value → colours']],'bands')+
+    '<div style="height:14px"></div>'+
+    F('Number of bands','rc-n',SEG('rc-n',[['3','3 band'],['4','4 band'],['5','5 band'],['6','6 band']],'4'))+
+    '<div class="card flat" style="padding:14px 10px;margin:12px 0" id="rc-pic"></div>'+
+    '<div id="rc-bands"></div>'+
+    '<div id="rc-rev" hidden>'+ROW(
+      F('Resistance','rc-val',I('rc-val','number','placeholder="4.7" inputmode="decimal" step="any" min="0"')),
+      F('Unit','rc-unit',SEL('rc-unit',[['1','Ω (ohm)'],['1000','kΩ (kilo-ohm)'],['1000000','MΩ (mega-ohm)'],['1000000000','GΩ (giga-ohm)']],'1000')))+
+      ROW(F('Tolerance','rc-tol',SEL('rc-tol',optsFor('t'),'gold')),'<div id="rc-tcw" hidden>'+F('Temp. coefficient','rc-tc',SEL('rc-tc',optsFor('tc'),'brown'))+'</div>')+'</div>'+
+    OUT('Pick your band colours to see the resistance.')+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'+
+      '<button class="btn btn-primary btn-sm" type="button" id="rc-copy">Copy result</button>'+
+      '<button class="btn btn-ghost btn-sm" type="button" id="rc-reset">Reset</button></div>'+
+    '<details style="margin-top:18px"><summary style="cursor:pointer;font-weight:700">Resistor colour code chart</summary><div style="overflow-x:auto;margin-top:10px">'+
+      '<table class="table" style="width:100%;font-size:.9rem"><thead><tr><th>Colour</th><th>Digit</th><th>Multiplier</th><th>Tolerance</th><th>Temp. coeff.</th></tr></thead><tbody>'+
+      C.filter(function(c){return c.k!=='none'}).map(function(c){return '<tr><td><span style="display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px;border:1px solid rgba(0,0,0,.2);background:'+c.hex+'"></span>'+c.n+'</td><td>'+(c.d!==undefined?c.d:'—')+'</td><td>'+(c.m!==undefined?'× '+EL.ohm(Math.pow(10,c.m)).replace(' Ω',''):'—')+'</td><td>'+(c.t!==undefined?EL.pct(c.t):'—')+'</td><td>'+(c.tc!==undefined?c.tc+' ppm/K':'—')+'</td></tr>'}).join('')+
+      '<tr><td>None</td><td>—</td><td>—</td><td>±20%</td><td>—</td></tr></tbody></table></div></details>';
+
+  var lastText='';
+  function drawBands(){
+    var roles=EL.ROLES[state.n],h='<div class="field-row" style="flex-wrap:wrap">';
+    roles.forEach(function(r,i){
+      var c=EL.c(state.keys[i]);
+      h+='<div class="field" style="min-width:140px;flex:1"><label for="rc-b'+i+'"><span id="rc-sw'+i+'" style="display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25);background:'+(c&&c.hex||'transparent')+'"></span>Band '+(i+1)+' · '+EL.ROLE_NAME[r]+'</label>'+SEL('rc-b'+i,optsFor(r),state.keys[i])+'</div>';
+    });
+    byId('rc-bands').innerHTML=h+'</div>';
+    roles.forEach(function(r,i){byId('rc-b'+i).addEventListener('change',function(){state.keys[i]=this.value;var c=EL.c(this.value);byId('rc-sw'+i).style.background=c.hex||'transparent';update()})});
+  }
+  function seriesLine(R){
+    var s=EL.series(R);if(!s)return '';
+    return s.map(function(x){return x.s+': '+(x.hit?'standard value ✓':'nearest '+EL.ohm(x.near))}).join(' · ');
+  }
+  function setOut(html,text){var o=byId('t-out');o.className='result';o.innerHTML=html;lastText=text}
+  function update(){
+    var n=state.n;
+    if(state.mode==='bands'){
+      var d=EL.decode(n,state.keys);
+      byId('rc-pic').innerHTML=EL.svg(n,state.keys);
+      var names=state.keys.slice(0,EL.ROLES[n].length).map(function(k){return EL.c(k).n}).join(', ');
+      var main=EL.ohm(d.r)+' '+EL.pct(d.tol)+(d.tc!==null?' · '+d.tc+' ppm/K':'');
+      setOut('<div style="font-size:1.7rem;font-weight:800;line-height:1.2">'+esc(main)+'</div>'+
+        '<div class="muted" style="margin-top:6px">Range: '+esc(EL.ohm(d.min))+' to '+esc(EL.ohm(d.max))+'</div>'+
+        '<div class="muted" style="margin-top:4px">'+esc(d.r.toLocaleString())+' Ω · '+esc(names)+'</div>'+
+        '<div class="muted" style="margin-top:4px;font-size:.85rem">'+esc(seriesLine(d.r))+'</div>',
+        names+' = '+main+' (range '+EL.ohm(d.min)+' to '+EL.ohm(d.max)+')');
+    }else{
+      var v=num('rc-val'),u=parseFloat(byId('rc-unit').value),R=v*u;
+      byId('rc-tcw').hidden=n!==6;byId('rc-tol').disabled=n===3;
+      if(isNaN(v)){byId('rc-pic').innerHTML=EL.svg(n,EL.DEF[n]);var o=byId('t-out');o.className='result empty';o.textContent='Enter a resistance to get its colour code.';lastText='';return}
+      if(v===0){byId('rc-pic').innerHTML=EL.svg(3,['black','none','none']);setOut('<div style="font-size:1.4rem;font-weight:800">0 Ω: a single black band</div><div class="muted" style="margin-top:6px">Zero-ohm resistors are used as jumper links.</div>','0 Ω = single black band');return}
+      var enc=EL.encode(n,R,byId('rc-tol').value,byId('rc-tc').value);
+      if(!enc){var o2=byId('t-out');o2.className='result empty';o2.textContent='This value is outside the range a '+n+'-band colour code can show (0.1 Ω to '+(n>=5?'999':'99')+' GΩ).';lastText='';byId('rc-pic').innerHTML=EL.svg(n,EL.DEF[n]);return}
+      byId('rc-pic').innerHTML=EL.svg(n,enc.keys);
+      var nm=enc.keys.map(function(k){return EL.c(k).n}).join(', '),dd=EL.decode(n,enc.keys);
+      setOut('<div style="font-size:1.4rem;font-weight:800;line-height:1.3">'+esc(nm)+'</div>'+
+        '<div class="muted" style="margin-top:6px">'+esc(EL.ohm(enc.value)+' '+EL.pct(dd.tol)+(dd.tc!==null?' · '+dd.tc+' ppm/K':''))+'</div>'+
+        (enc.exact?'':'<div style="margin-top:6px;color:var(--warning)">'+esc(EL.ohm(R))+' needs more digits than a '+n+'-band code has, so it was rounded to '+esc(EL.ohm(enc.value))+'.'+(n<5?' Try 5 bands.':'')+'</div>')+
+        '<div class="muted" style="margin-top:4px;font-size:.85rem">'+esc(seriesLine(R))+'</div>',
+        EL.ohm(enc.value)+' '+EL.pct(dd.tol)+' = '+nm);
+    }
+  }
+  function setN(n){
+    n=+n;var old=state.keys;state.n=n;
+    if(state.mode==='bands'){
+      /* keep the value when switching band count, if possible */
+      var d=EL.decode(+state.prevN||4,old),enc=EL.encode(n,d.r);
+      state.keys=enc&&enc.exact?enc.keys:EL.DEF[n].slice();
+    }
+    state.prevN=n;
+    byId('rc-tol').innerHTML=optsFor('t').map(function(o){return '<option value="'+o[0]+'">'+esc(o[1])+'</option>'}).join('');
+    byId('rc-tol').value=n===4?'gold':'brown';
+    drawBands();update();
+  }
+  state.prevN=4;
+  segWire('rc-n',function(v){setN(v)});
+  segWire('rc-mode',function(v){state.mode=v;byId('rc-bands').hidden=v!=='bands';byId('rc-rev').hidden=v==='bands';update()});
+  ['rc-val','rc-unit','rc-tol','rc-tc'].forEach(function(id){byId(id).addEventListener('input',update);byId(id).addEventListener('change',update)});
+  byId('rc-copy').addEventListener('click',function(){copyText(lastText,'Result copied')});
+  byId('rc-reset').addEventListener('click',function(){state.keys=EL.DEF[state.n].slice();byId('rc-val').value='';drawBands();update()});
+  drawBands();update();
+}}
+];
+TOOLS=TOOLS.concat(ELECTRONICS_TOOLS);
+/* ---------- /ELECTRONICS TOOLS ---------- */
+
 function toolBySlug(s){for(var i=0;i<TOOLS.length;i++)if(TOOLS[i].slug===s)return TOOLS[i];return null}
 function toolIcon(t){return (S.toolIcons&&S.toolIcons[t.slug])||t.icon}
 function toolsIn(cat){return TOOLS.filter(function(t){return t.cats.indexOf(cat)>-1})}
