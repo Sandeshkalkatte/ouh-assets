@@ -2378,6 +2378,19 @@ function loadPosts(el,n,label,exclude){if(!el)return Promise.resolve([]);el.inne
 return getFeed(path).then(function(j){var list=((j.feed&&j.feed.entry)||[]).map(entryInfo).filter(function(p){return p.url!==exclude}).slice(0,n);el.innerHTML=list.length?list.map(postCard).join(''):emptyPosts();observeReveal(el);return list}).catch(function(){el.innerHTML=emptyPosts();return []})}
 
 /* ---------- 10. TOOL PAGE ---------- */
+/* Moves the page's own "More questions" (H2 followed by H3 + P pairs) into the tool FAQ, so each page has one FAQ. */
+function mergeFaq(view,list){
+var box=view.querySelector('#tool-faq'),h=[].filter.call(view.querySelectorAll('.user-content h2'),function(e){return /^\s*More questions/i.test(e.textContent)})[0];
+if(!box||!h)return list;
+var norm=function(x){return x.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()},own=[],seen={},q=h.nextElementSibling,a;
+while(q&&q.tagName==='H3'&&(a=q.nextElementSibling)&&a.tagName==='P'){own.push({q:q,a:a});q=a.nextElementSibling}
+if(!own.length)return list;
+var items=own.map(function(o){var t=o.q.textContent.trim();seen[norm(t)]=1;return [t,o.a.textContent.trim()]});
+var all=items.concat(list.filter(function(f){return !seen[norm(f[0])]}));
+box.innerHTML=faqHtml(all);
+var ps=box.querySelectorAll('.faq-a p');
+own.forEach(function(o,i){ps[i].innerHTML=o.a.innerHTML;o.q.remove();o.a.remove()});h.remove();
+return all}
 function renderTool(view,t,userBody){
 track(t.slug);
 var url=location.origin+href('tool',t.slug),cats=t.cats.map(catById).filter(Boolean),c0=cats[0];
@@ -2393,18 +2406,19 @@ view.innerHTML='<section class="page-hero"><div class="container">'+crumbs([[c0.
 '<div class="wb-actions">'+btn('reset','reset','Reset')+btn('copy','copy','Copy')+btn('download','download','Download')+btn('share','share','Share')+btn('print','print','Print')+btn('feedback','message','Feedback')+'</div></div>'+
 '<div class="ad-slot tool-extra" id="ad-tool-slot"></div>'+
 '<div class="info-grid tool-extra"><div class="card flat reveal"><h2>'+ico('check')+'Features</h2><ul class="feat-list">'+t.features.map(li).join('')+'</ul></div><div class="card flat reveal"><h2>'+ico('star')+'Benefits</h2><ul class="feat-list">'+benefits.map(li).join('')+'</ul></div></div>'+
-'<div class="card flat seo-block tool-extra reveal"><div class="prose"><h2>About the '+esc(t.name)+'</h2><p>'+esc(t.about)+'</p>'+((userBody&&userBody.indexOf('tool-steps')>-1)?'':'<h3>How to use the '+esc(t.name)+'</h3><ol class="steps">'+steps.map(function(s){return '<li>'+esc(s)+'</li>'}).join('')+'</ol>')+(userBody?'<div class="user-content">'+userBody+'</div>':'')+'</div></div>'+
-'<div class="tool-extra" style="margin-top:28px"><h2 style="font-size:1.35rem">'+esc(t.name)+' FAQ</h2><div class="faq" style="margin:0">'+faqHtml(t.faq)+'</div></div>'+
+'<div class="card flat seo-block tool-extra reveal"><div class="prose"><h2>About the '+esc(t.name)+'</h2><p>'+esc(t.about)+'</p>'+((userBody&&/tool-steps|<h[23][^>]*>\s*How to use/i.test(userBody))?'':'<h3>How to use the '+esc(t.name)+'</h3><ol class="steps">'+steps.map(function(s){return '<li>'+esc(s)+'</li>'}).join('')+'</ol>')+(userBody?'<div class="user-content">'+userBody+'</div>':'')+'</div></div>'+
+'<div class="tool-extra" style="margin-top:28px"><h2 style="font-size:1.35rem">'+esc(t.name)+' FAQ</h2><div class="faq" id="tool-faq" style="margin:0">'+faqHtml(t.faq)+'</div></div>'+
 '<div class="card flat tool-extra" style="margin-top:24px" id="tool-comments"><h2 style="font-size:1.2rem">Comments and feedback</h2><p class="muted">Questions or ideas for this tool? Send us a note and we will get back to you.</p><div class="btn-row" style="margin:0"><button type="button" class="btn btn-primary btn-sm" data-act="feedback">'+ico('message')+'Send feedback</button><a class="btn btn-ghost btn-sm" data-spa="1" href="'+esc(href('page','contact'))+'">Contact us</a></div></div>'+
 '</div><aside class="side-col tool-extra"><div class="card flat"><h3>Share this tool</h3>'+shareRow(url,t.name+' – free online tool')+'</div><div class="card flat"><h3>Related tools</h3><div class="rel-list">'+related.map(relLink).join('')+'</div></div>'+(recent.length?'<div class="card flat"><h3>Recently viewed</h3><div class="rel-list">'+recent.map(relLink).join('')+'</div></div>':'')+'<div class="card flat"><h3>'+esc(S.newsletter.title)+'</h3><p class="muted" style="font-size:.88rem">'+esc(S.newsletter.text)+'</p><form class="nl-mini" data-nl="1" novalidate><input aria-label="Email address" type="email" placeholder="you@example.com"><button class="btn btn-primary btn-sm" type="submit">'+esc(S.newsletter.button)+'</button></form></div></aside></div>'+
 '<section class="sec tool-extra" style="padding-top:10px"><div class="sec-head"><h2>More free tools you might like</h2></div><div class="grid g4">'+related.slice(0,4).map(toolCard).join('')+'</div></section></div>';
+var faqAll=mergeFaq(view,t.faq);
 var body=byId('tool-body');CURRENT={tool:t,api:t.render(body)||{}};
 placeAd('ad-tool-slot');
 setMeta(t.name+' – Free Online Tool',t.desc,url);
 var ouhS=window.__ouhSrv;if(ouhS&&ouhS.t&&ouhS.t!==t.name+' | '+S.siteName&&location.pathname.indexOf('/p/'+t.slug+'.html')>-1){D.title=ouhS.t;if(ouhS.d){metaTag('name','description',ouhS.d);metaTag('property','og:description',ouhS.d)}metaTag('property','og:title',ouhS.t)}
 ld({'@context':'https://schema.org','@type':'WebApplication',name:t.name,url:url,description:t.desc,applicationCategory:'UtilitiesApplication',operatingSystem:'Any (web browser)',browserRequirements:'Requires JavaScript',isAccessibleForFree:true,offers:{'@type':'Offer',price:'0',priceCurrency:'USD'},featureList:t.features.join(', '),publisher:{'@type':'Organization',name:S.siteName}},'page');
 ld(crumbLD([[c0.name,location.origin+href('category',c0.id)],[t.name,url]]),'crumbs');
-ld(faqLD(t.faq),'faq');
+ld(faqLD(faqAll),'faq');
 }
 function toolAction(act){if(!CURRENT)return;var t=CURRENT.tool,out=byId('t-out'),txt=CURRENT.api.text?CURRENT.api.text():(out&&!out.classList.contains('empty')&&!out.classList.contains('err')?out.innerText.trim():'');
 if(act==='reset'){CURRENT.api=t.render(byId('tool-body'))||{};toast('Tool reset');return}
