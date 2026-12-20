@@ -2474,7 +2474,7 @@ render:function(b){
       rec=new MediaRecorder(stream,type?{mimeType:type,videoBitsPerSecond:+val('vw-q')}:{videoBitsPerSecond:+val('vw-q')});
       rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};
       rec.onstop=function(){done();
-        if(cancel){setOut('Export cancelled.',true);byId('vw-pbar').style.width='0';draw();return}
+        if(cancel){setOut(cancel===2?'Playback was blocked by the browser. Click Remove &amp; export again.':'Export cancelled.',true);byId('vw-pbar').style.width='0';draw();return}
         var mt=rec.mimeType||type||'video/webm',ext=mt.indexOf('mp4')>-1?'mp4':'webm';
         outBlob=new Blob(chunks,{type:mt.split(';')[0]});outName=outName.replace(/\.(mp4|webm)$/,'')+'.'+ext;
         byId('vw-pbar').style.width='100%';
@@ -2490,7 +2490,7 @@ render:function(b){
           byId('vw-seek').value=vid.currentTime/vid.duration*1000;tm();
           if(vid.ended)return;if(vid.requestVideoFrameCallback)vid.requestVideoFrameCallback(frame);else requestAnimationFrame(frame)};
         vid.onended=function(){process();if(vt.requestFrame)vt.requestFrame();setTimeout(function(){if(rec.state!=='inactive')rec.stop()},300)};
-        vid.play().then(frame,function(){cancel=true;rec.stop();setOut('Playback was blocked by the browser. Click Remove &amp; export again.',true)});
+        vid.play().then(frame,function(){cancel=2;rec.stop()});
       };
       if(vid.currentTime<0.01)start();else{vid.addEventListener('seeked',start,{once:true});vid.currentTime=0}
     });
