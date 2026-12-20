@@ -2467,7 +2467,7 @@ render:function(b){
     var audio=val('vw-aud')==='1'?Promise.resolve().then(function(){
       actx=actx||new (W.AudioContext||W.webkitAudioContext)();
       if(!asrc){asrc=actx.createMediaElementSource(vid);adst=actx.createMediaStreamDestination();asrc.connect(adst)}
-      return actx.resume().then(function(){adst.stream.getAudioTracks().forEach(function(t){stream.addTrack(t)})});
+      return Promise.race([actx.resume(),new Promise(function(r){setTimeout(r,1500)})]).then(function(){if(actx.state!=='running')throw new Error('audio suspended');adst.stream.getAudioTracks().forEach(function(t){stream.addTrack(t)})});
     }).catch(function(){toast('Audio could not be captured – exporting without sound','warn')}):Promise.resolve();
     audio.then(function(){
       var vt=stream.getVideoTracks()[0];
