@@ -2334,7 +2334,7 @@ var VD = {
   },
   css:function(){
     if(byId('vd-css'))return;var st=D.createElement('style');st.id='vd-css';
-    st.textContent='.vw-stage{background:#0b0807;border-radius:14px;display:grid;place-items:center;overflow:hidden;margin-bottom:10px}'+
+    st.textContent='#tool-body [hidden]{display:none!important}.vw-stage{background:#0b0807;border-radius:14px;display:grid;place-items:center;overflow:hidden;margin-bottom:10px}'+
     '.vw-stage canvas{display:block;max-width:100%;max-height:65vh;touch-action:none;cursor:crosshair}'+
     '.vw-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}.vw-bar input[type=range]{flex:1 1 160px;min-width:0}'+
     '.vw-bar .vw-t{font-variant-numeric:tabular-nums;font-size:.85rem;opacity:.75}'+
