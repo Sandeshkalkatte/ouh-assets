@@ -2322,6 +2322,191 @@ render:function(b){
 TOOLS=TOOLS.concat(ELECTRONICS_TOOLS);
 /* ---------- /ELECTRONICS TOOLS ---------- */
 
+/* ---------- VIDEO TOOLS (category + watermark remover, added 2026-12-20) ---------- */
+CATS.push({id:'video',name:'Video Tools',icon:'video',desc:'Edit and clean up videos privately in your browser.'});
+
+var VD = {
+  icon:function(){
+    var sym=$('symbol[id^="i-"]');if(!sym||!sym.parentNode||byId('i-video'))return;
+    var s=D.createElementNS('http://www.w3.org/2000/svg','symbol');s.setAttribute('id','i-video');s.setAttribute('viewBox','0 0 24 24');
+    s.innerHTML='<rect x="2" y="5" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 10l6-3v10l-6-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>';
+    sym.parentNode.appendChild(s);
+  },
+  css:function(){
+    if(byId('vd-css'))return;var st=D.createElement('style');st.id='vd-css';
+    st.textContent='.vw-stage{background:#0b0807;border-radius:14px;display:grid;place-items:center;overflow:hidden;margin-bottom:10px}'+
+    '.vw-stage canvas{display:block;max-width:100%;max-height:65vh;touch-action:none;cursor:crosshair}'+
+    '.vw-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}.vw-bar input[type=range]{flex:1 1 160px;min-width:0}'+
+    '.vw-bar .vw-t{font-variant-numeric:tabular-nums;font-size:.85rem;opacity:.75}'+
+    '.vw-modes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}@media(max-width:560px){.vw-modes{grid-template-columns:repeat(2,minmax(0,1fr))}}'+
+    '.vw-modes .btn[aria-pressed=true]{background:var(--primary,#ff4a1c);border-color:transparent;color:#fff}'+
+    '.vw-list{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:6px}.vw-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.88rem;padding:4px 4px 4px 12px;border:1px solid rgba(127,127,127,.3);border-radius:10px}'+
+    '.vw-list li.sel{border-color:var(--primary,#ff4a1c)}.vw-prog{height:8px;border-radius:6px;background:rgba(127,127,127,.2);overflow:hidden;margin:10px 0}.vw-prog i{display:block;height:100%;width:0;background:var(--primary,#ff4a1c)}'+
+    '#vw-res video{width:100%;border-radius:12px;margin-top:12px;background:#000}';
+    D.head.appendChild(st);
+  },
+  type:function(){
+    var c=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+    for(var i=0;i<c.length;i++)if(W.MediaRecorder&&MediaRecorder.isTypeSupported(c[i]))return c[i];return '';
+  },
+  time:function(s){s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+};
+try{VD.icon()}catch(e){}
+
+var VIDEO_TOOLS = [
+{slug:'video-watermark-remover',name:'Video Watermark Remover',icon:'video',cats:['video'],added:'2026-12-20',
+desc:'Remove watermarks, logos, timestamps and text from videos online. Box the mark, pick Smart fill, Blur or Pixelate and download a clean video.',
+about:'Remove a logo, watermark, date stamp or caption from a video without installing anything. Load your video, drag a box over each mark and choose how to clean it: Smart fill rebuilds the area from the pixels around it, Blur and Pixelate hide busy marks and Color fill covers the area with one color. Preview the result frame by frame, then export a clean MP4 or WebM with the original audio. Everything runs in your browser, so your video is never uploaded. Please use it only on videos you own or have permission to edit.',
+features:['Smart fill, Blur, Pixelate and Color fill','Remove several watermarks at once','Before and after preview while you scrub','Keeps the original audio','Exports MP4 (or WebM where MP4 is not supported)','No upload – your video stays on your device'],
+faq:[['Is this video watermark remover free?','Yes. There is no sign-up, no limit on videos and no watermark added to your result.'],['Is my video uploaded to a server?','No. The video is processed inside your browser and never leaves your device.'],['How long does export take?','About as long as the video itself, because it is played once while it is recorded. Keep the tab open and visible while it works.'],['Which format will I get?','MP4 in browsers that support it, such as recent Chrome and Edge, otherwise WebM.'],['Why does the cleaned area look a little smudged?','Smart fill rebuilds the area from its edges, so it cannot bring back detail hidden behind a large logo. Keep the box tight around the mark, or use Blur on busy backgrounds.'],['Can I remove a watermark that moves?','Add a box at each place the mark appears. Each box is applied to the whole video.']],
+render:function(b){
+  VD.css();
+  var modeBtn=function(m,l,on){return '<button type="button" class="btn btn-ghost btn-sm" data-m="'+m+'" aria-pressed="'+(on?'true':'false')+'">'+l+'</button>'};
+  b.innerHTML=dropZone('vw-file','video/*','Choose a video (MP4, WebM, MOV)')+
+  '<div id="vw-ed" hidden>'+
+  '<div class="vw-stage"><canvas id="vw-cv" aria-label="Video frame – drag to draw a box over a watermark"></canvas></div>'+
+  '<div class="vw-bar"><button type="button" class="btn btn-ghost btn-sm" id="vw-play">Play</button><input type="range" id="vw-seek" min="0" max="1000" value="0" aria-label="Scrub video"><span class="vw-t" id="vw-time">0:00 / 0:00</span><button type="button" class="btn btn-ghost btn-sm" id="vw-cmp" aria-pressed="false">Show original</button></div>'+
+  '<div class="vw-modes" role="group" aria-label="Removal method">'+modeBtn('fill','Smart fill',1)+modeBtn('blur','Blur')+modeBtn('pixel','Pixelate')+modeBtn('color','Color fill')+'</div>'+
+  ROW(F('Strength','vw-str',I('vw-str','range','min="1" max="30" value="6"')),F('Fill color','vw-col',I('vw-col','color','value="#000000"'),'Used by Color fill'))+
+  '<ul class="vw-list" id="vw-list"></ul>'+
+  ROW(F('Quality','vw-q','<select class="inp" id="vw-q"><option value="4000000">Standard (4 Mbps)</option><option value="8000000" selected>High (8 Mbps)</option><option value="16000000">Very high (16 Mbps)</option></select>'),F('Audio','vw-aud','<select class="inp" id="vw-aud"><option value="1" selected>Keep audio</option><option value="0">Remove audio</option></select>'))+
+  '<div class="btn-row" style="margin:6px 0 0"><button type="button" class="btn btn-primary" id="vw-go">'+ico('zap')+'Remove &amp; export</button><button type="button" class="btn btn-ghost" id="vw-stop" hidden>Cancel</button><button type="button" class="btn btn-ghost" id="vw-clear">Clear boxes</button></div>'+
+  '<div class="vw-prog"><i id="vw-pbar"></i></div>'+
+  '</div>'+
+  OUT('Choose a video, then drag on the frame to draw a box over each watermark.')+'<div id="vw-res"></div>';
+
+  var cv=byId('vw-cv'),ctx=cv.getContext('2d',{willReadFrequently:true}),vid=D.createElement('video');
+  vid.playsInline=true;vid.preload='auto';
+  var tmp=D.createElement('canvas'),tctx=tmp.getContext('2d',{willReadFrequently:true});
+  var regs=[],sel=-1,mode='fill',strength=6,fillCol='#000000',showOrig=false,url=null,working=false,drag=null,outBlob=null,outName='video-clean',rec=null,cancel=false,actx=null,asrc=null,adst=null;
+  var HS=function(){return Math.max(10,cv.width/60)};
+
+  /* loading */
+  var inp=byId('vw-file');
+  function load(f){
+    if(!f)return;if(!/^video\//.test(f.type)&&!/\.(mp4|webm|mov|m4v|mkv)$/i.test(f.name)){setOut('Please choose a video file.',true);return}
+    if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);outName=baseName(f)+'-clean';
+    vid.onloadedmetadata=function(){cv.width=vid.videoWidth;cv.height=vid.videoHeight;byId('vw-ed').hidden=false;byId('vw-file-zone').hidden=true;regs=[];sel=-1;list();
+      setOut(big('Video loaded')+kv([['Size',vid.videoWidth+'×'+vid.videoHeight],['Length',VD.time(vid.duration)],['File',bytes(f.size)]])+'<p>Now drag on the frame to box each watermark.</p>');
+      vid.currentTime=Math.min(0.1,vid.duration/2)};
+    vid.onerror=function(){setOut('This video format is not supported by your browser. Try an MP4 (H.264) file.',true)};
+    vid.src=url;vid.load();
+  }
+  inp.addEventListener('change',function(){load(inp.files[0]);inp.value=''});
+  var zone=byId('vw-file-zone');
+  zone.addEventListener('dragover',function(e){e.preventDefault()});
+  zone.addEventListener('drop',function(e){e.preventDefault();e.stopPropagation();load(e.dataTransfer&&e.dataTransfer.files[0])},true);
+  vid.addEventListener('seeked',draw);vid.addEventListener('loadeddata',draw);
+  vid.addEventListener('timeupdate',function(){if(!working)byId('vw-seek').value=vid.duration?vid.currentTime/vid.duration*1000:0;tm()});
+  function tm(){var t=byId('vw-time');if(t)t.textContent=VD.time(vid.currentTime)+' / '+VD.time(vid.duration)}
+
+  /* playback */
+  byId('vw-play').addEventListener('click',function(){if(working)return;if(vid.paused)vid.play();else vid.pause()});
+  vid.addEventListener('play',function(){var p=byId('vw-play');if(p)p.textContent='Pause';loop()});
+  vid.addEventListener('pause',function(){var p=byId('vw-play');if(p)p.textContent='Play'});
+  function loop(){if(vid.paused||vid.ended||!cv.isConnected)return;draw();requestAnimationFrame(loop)}
+  byId('vw-seek').addEventListener('input',function(e){if(working)return;vid.pause();vid.currentTime=e.target.value/1000*vid.duration});
+  byId('vw-cmp').addEventListener('click',function(e){showOrig=!showOrig;e.currentTarget.setAttribute('aria-pressed',String(showOrig));e.currentTarget.textContent=showOrig?'Show cleaned':'Show original';draw()});
+
+  /* processing */
+  function norm(r){var x=Math.round(Math.min(r.x,r.x+r.w)),y=Math.round(Math.min(r.y,r.y+r.h)),w=Math.round(Math.abs(r.w)),h=Math.round(Math.abs(r.h));
+    x=Math.max(1,x);y=Math.max(1,y);w=Math.min(w,cv.width-x-1);h=Math.min(h,cv.height-y-1);return {x:x,y:y,w:w,h:h}}
+  function blurRect(x,y,w,h,bl){var p=Math.ceil(bl*2),sx=Math.max(0,x-p),sy=Math.max(0,y-p),sw=Math.min(cv.width-sx,w+p*2),sh=Math.min(cv.height-sy,h+p*2);
+    tmp.width=sw;tmp.height=sh;tctx.filter='blur('+bl+'px)';tctx.drawImage(cv,sx,sy,sw,sh,0,0,sw,sh);tctx.filter='none';ctx.drawImage(tmp,x-sx,y-sy,w,h,x,y,w,h)}
+  /* rebuild the box from its four borders (inverse-distance weighted), then soften */
+  function smartFill(x,y,w,h){var img=ctx.getImageData(x-1,y-1,w+2,h+2),d=img.data,Wd=w+2,i,j;
+    function px(a,c){return (c*Wd+a)*4}
+    for(j=1;j<=h;j++){var wt=1/j,wb=1/(h+1-j);
+      for(i=1;i<=w;i++){var wl=1/i,wr=1/(w+1-i),t=px(i,0),bo=px(i,h+1),l=px(0,j),r=px(w+1,j),s=wt+wb+wl+wr,o=px(i,j);
+        d[o]=(d[t]*wt+d[bo]*wb+d[l]*wl+d[r]*wr)/s;d[o+1]=(d[t+1]*wt+d[bo+1]*wb+d[l+1]*wl+d[r+1]*wr)/s;d[o+2]=(d[t+2]*wt+d[bo+2]*wb+d[l+2]*wl+d[r+2]*wr)/s}}
+    ctx.putImageData(img,x-1,y-1);blurRect(x,y,w,h,Math.max(1,strength/2))}
+  function apply(r){var x=r.x,y=r.y,w=r.w,h=r.h;if(w<2||h<2)return;
+    if(mode==='fill')smartFill(x,y,w,h);
+    else if(mode==='blur')blurRect(x,y,w,h,strength*2);
+    else if(mode==='pixel'){var s=Math.max(2,strength*2),sw=Math.max(1,Math.round(w/s)),sh=Math.max(1,Math.round(h/s));
+      tmp.width=sw;tmp.height=sh;tctx.imageSmoothingEnabled=true;tctx.drawImage(cv,x,y,w,h,0,0,sw,sh);
+      ctx.imageSmoothingEnabled=false;ctx.drawImage(tmp,0,0,sw,sh,x,y,w,h);ctx.imageSmoothingEnabled=true}
+    else{ctx.fillStyle=fillCol;ctx.fillRect(x,y,w,h)}}
+  function process(){ctx.drawImage(vid,0,0,cv.width,cv.height);regs.forEach(function(r){apply(norm(r))})}
+  function overlay(){var lw=Math.max(2,cv.width/400);
+    regs.forEach(function(r0,i){var r=norm(r0),c=i===sel?'#ff4a1c':'#ffffff';ctx.lineWidth=lw;ctx.setLineDash([lw*4,lw*3]);ctx.strokeStyle=c;ctx.strokeRect(r.x,r.y,r.w,r.h);
+      ctx.setLineDash([]);ctx.fillStyle=c;var s=HS();ctx.fillRect(r.x+r.w-s/2,r.y+r.h-s/2,s,s)})}
+  function draw(){if(!vid.videoWidth)return;if(showOrig&&!working)ctx.drawImage(vid,0,0,cv.width,cv.height);else process();if(!working)overlay()}
+
+  /* drawing boxes */
+  function pt(e){var r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*cv.width/r.width,y:(e.clientY-r.top)*cv.height/r.height}}
+  cv.addEventListener('pointerdown',function(e){if(working)return;vid.pause();try{cv.setPointerCapture(e.pointerId)}catch(x){}
+    var p=pt(e),s=HS()*1.5;
+    for(var i=regs.length-1;i>=0;i--){var r=norm(regs[i]);
+      if(Math.abs(p.x-(r.x+r.w))<s&&Math.abs(p.y-(r.y+r.h))<s){regs[i]=r;sel=i;drag={t:'size',i:i};list();draw();return}
+      if(p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h){regs[i]=r;sel=i;drag={t:'move',i:i,ox:p.x-r.x,oy:p.y-r.y};list();draw();return}}
+    regs.push({x:p.x,y:p.y,w:0,h:0});sel=regs.length-1;drag={t:'new',i:sel}});
+  cv.addEventListener('pointermove',function(e){if(!drag)return;var p=pt(e),r=regs[drag.i];
+    if(drag.t==='move'){r.x=Math.max(1,Math.min(cv.width-r.w-1,p.x-drag.ox));r.y=Math.max(1,Math.min(cv.height-r.h-1,p.y-drag.oy))}else{r.w=p.x-r.x;r.h=p.y-r.y}draw()});
+  function up(){if(!drag)return;var r=norm(regs[drag.i]);if(r.w<4||r.h<4){regs.splice(drag.i,1);sel=-1}else regs[drag.i]=r;drag=null;list();draw()}
+  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+  function list(){var ul=byId('vw-list');if(!ul)return;
+    ul.innerHTML=regs.map(function(r0,i){var r=norm(r0);return '<li'+(i===sel?' class="sel"':'')+' data-i="'+i+'"><span>Box '+(i+1)+' · '+r.w+'×'+r.h+' at '+r.x+','+r.y+'</span><button type="button" class="btn btn-ghost btn-sm" data-rm="'+i+'" aria-label="Remove box '+(i+1)+'">Remove</button></li>'}).join('')||'<li><span>No boxes yet – drag on the video to add one.</span></li>'}
+  byId('vw-list').addEventListener('click',function(e){var rm=e.target.closest('[data-rm]');if(rm){regs.splice(+rm.getAttribute('data-rm'),1);sel=-1}else{var li=e.target.closest('li[data-i]');if(!li)return;sel=+li.getAttribute('data-i')}list();draw()});
+  byId('vw-clear').addEventListener('click',function(){if(working)return;regs=[];sel=-1;list();draw()});
+
+  /* controls */
+  $$('.vw-modes .btn',b).forEach(function(x){x.addEventListener('click',function(){mode=x.getAttribute('data-m');$$('.vw-modes .btn',b).forEach(function(y){y.setAttribute('aria-pressed',String(y===x))});draw()})});
+  byId('vw-str').addEventListener('input',function(e){strength=+e.target.value;draw()});
+  byId('vw-col').addEventListener('input',function(e){fillCol=e.target.value;draw()});
+
+  /* export */
+  function done(){working=false;byId('vw-go').disabled=false;byId('vw-stop').hidden=true;vid.onended=null}
+  function exportVideo(){
+    if(!vid.videoWidth){setOut('Choose a video first.',true);return}
+    if(!regs.length){setOut('Draw at least one box over the watermark first.',true);return}
+    if(!W.MediaRecorder||!cv.captureStream){setOut('Your browser cannot record video. Please use the latest Chrome, Edge or Firefox.',true);return}
+    working=true;cancel=false;showOrig=false;var cb=byId('vw-cmp');cb.setAttribute('aria-pressed','false');cb.textContent='Show original';
+    sel=-1;list();byId('vw-go').disabled=true;byId('vw-stop').hidden=false;byId('vw-res').innerHTML='';outBlob=null;
+    var type=VD.type(),stream=cv.captureStream(0),chunks=[];
+    var audio=val('vw-aud')==='1'?Promise.resolve().then(function(){
+      actx=actx||new (W.AudioContext||W.webkitAudioContext)();
+      if(!asrc){asrc=actx.createMediaElementSource(vid);adst=actx.createMediaStreamDestination();asrc.connect(adst)}
+      return actx.resume().then(function(){adst.stream.getAudioTracks().forEach(function(t){stream.addTrack(t)})});
+    }).catch(function(){toast('Audio could not be captured – exporting without sound','warn')}):Promise.resolve();
+    audio.then(function(){
+      var vt=stream.getVideoTracks()[0];
+      rec=new MediaRecorder(stream,type?{mimeType:type,videoBitsPerSecond:+val('vw-q')}:{videoBitsPerSecond:+val('vw-q')});
+      rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};
+      rec.onstop=function(){done();
+        if(cancel){setOut('Export cancelled.',true);byId('vw-pbar').style.width='0';draw();return}
+        var mt=rec.mimeType||type||'video/webm',ext=mt.indexOf('mp4')>-1?'mp4':'webm';
+        outBlob=new Blob(chunks,{type:mt.split(';')[0]});outName=outName.replace(/\.(mp4|webm)$/,'')+'.'+ext;
+        byId('vw-pbar').style.width='100%';
+        setOut(big('Watermark removed ✓')+kv([['Format',ext.toUpperCase()],['File size',bytes(outBlob.size)],['Boxes cleaned',regs.length]])+'<div class="btn-row" style="margin:14px 0 0"><button type="button" class="btn btn-primary btn-sm" data-tool="download">'+ico('download')+'Download video</button></div>');
+        var v=D.createElement('video');v.controls=true;v.playsInline=true;v.src=URL.createObjectURL(outBlob);byId('vw-res').appendChild(v);
+        toast('Video ready','ok');draw()};
+      vid.pause();
+      var start=function(){
+        setOut('Processing… keep this tab open and visible.<div class="progress-line"><i style="width:0%"></i></div>');
+        rec.start(1000);
+        var frame=function(){if(!working)return;process();if(vt.requestFrame)vt.requestFrame();
+          var pc=(vid.currentTime/vid.duration*100).toFixed(1)+'%';byId('vw-pbar').style.width=pc;var pl=$('#t-out .progress-line i');if(pl)pl.style.width=pc;
+          byId('vw-seek').value=vid.currentTime/vid.duration*1000;tm();
+          if(vid.ended)return;if(vid.requestVideoFrameCallback)vid.requestVideoFrameCallback(frame);else requestAnimationFrame(frame)};
+        vid.onended=function(){process();if(vt.requestFrame)vt.requestFrame();setTimeout(function(){if(rec.state!=='inactive')rec.stop()},300)};
+        vid.play().then(frame,function(){cancel=true;rec.stop();setOut('Playback was blocked by the browser. Click Remove &amp; export again.',true)});
+      };
+      if(vid.currentTime<0.01)start();else{vid.addEventListener('seeked',start,{once:true});vid.currentTime=0}
+    });
+  }
+  byId('vw-go').addEventListener('click',exportVideo);
+  byId('vw-stop').addEventListener('click',function(){cancel=true;vid.pause();if(rec&&rec.state!=='inactive')rec.stop()});
+  list();
+  return {
+    download:function(){if(outBlob){downloadBlob(outBlob,outName);return}setOut(vid.videoWidth?'Draw your boxes, then click Remove &amp; export first.':'Choose a video first.',true)},
+    text:function(){return ''}
+  };
+}}
+];
+TOOLS=TOOLS.concat(VIDEO_TOOLS);
+/* ---------- /VIDEO TOOLS ---------- */
+
 function toolBySlug(s){for(var i=0;i<TOOLS.length;i++)if(TOOLS[i].slug===s)return TOOLS[i];return null}
 function toolIcon(t){return (S.toolIcons&&S.toolIcons[t.slug])||t.icon}
 function toolsIn(cat){return TOOLS.filter(function(t){return t.cats.indexOf(cat)>-1})}
