@@ -2516,7 +2516,7 @@ function isNew(t){return byAdded(TOOLS).slice(0,4).indexOf(t)>-1}
 /* ---------- 6. LINKS, FAVORITES, USAGE ---------- */
 var FAV=store('fuh-fav')||[],CURRENT=null,HOME_META=null;
 /* Tools WITHOUT a Blogger page yet (remove a slug once its /p/ page exists). Category/policy pages listed in PAGED_CATS / PAGED_PAGES once created. */
-var NO_PAGE_TOOLS=[],PAGED_CATS=['calculators','finance','text','image','developer','color','converters','pdf','productivity','utility','seo','network','social','audio','electronics'],PAGED_PAGES=['about','contact','privacy-policy','disclaimer','dmca','cookie-policy','terms','sitemap'],PAGE_ALIAS={'robotstxt-generator':'robots-txt-generator'},PAGE_ALIAS_REV={'robots-txt-generator':'robotstxt-generator'};
+var NO_PAGE_TOOLS=[],PAGED_CATS=['calculators','finance','text','image','developer','color','converters','pdf','productivity','utility','seo','network','social','audio','electronics','video'],PAGED_PAGES=['about','contact','privacy-policy','disclaimer','dmca','cookie-policy','terms','sitemap'],PAGE_ALIAS={'robotstxt-generator':'robots-txt-generator'},PAGE_ALIAS_REV={'robots-txt-generator':'robotstxt-generator'};
 var PAGE_SLUGS=['about','contact','privacy-policy','disclaimer','dmca','cookie-policy','terms','sitemap'];
 function href(type,id){if(S.usePageUrls){if(type==='tool'&&NO_PAGE_TOOLS.indexOf(id)<0)return '/p/'+(PAGE_ALIAS_REV[id]||id)+'.html';if(type==='category'&&PAGED_CATS.indexOf(id)>-1)return '/p/category-'+id+'.html';if(type==='page'&&PAGED_PAGES.indexOf(id)>-1)return '/p/'+id+'.html'}if(type==='page'&&(PG.useBloggerPagesFor||[]).indexOf(id)>-1)return '/p/'+id+'.html';return '/?'+type+'='+encodeURIComponent(id)}
 function isFav(s){return FAV.indexOf(s)>-1}
